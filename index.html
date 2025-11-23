@@ -1,0 +1,268 @@
+<!--
+  Recarga-Tarjeta-Bus-patterns-SOLID-DI.html
+  Single-file demo that applies:
+    - Design Patterns: Strategy, Factory, Singleton, Observer, Dependency Injection
+    - SOLID principles: examples and mapping in code comments
+  Purpose: demo frontend code for a mobile-first web page to recharge a bus card.
+  How to use: open in browser. Payment processing is simulated (no real payments).
+-->
+
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Recarga Tarjeta - Demo (Patterns, SOLID, DI)</title>
+  <style>
+    /* Simple responsive mobile-friendly styling */
+    :root{--bg:#0f1724;--card:#0b1220;--accent:#6ee7b7;--muted:#94a3b8}
+    body{margin:0;font-family:Inter,ui-sans-serif,system-ui,Segoe UI,Roboto,'Helvetica Neue',Arial;background:linear-gradient(180deg,#071021, #0f1724);color:#e6eef6;min-height:100vh;display:flex;align-items:center;justify-content:center;padding:16px}
+    .container{width:100%;max-width:760px}
+    .card{background:linear-gradient(180deg, rgba(255,255,255,0.02), rgba(255,255,255,0.01));border:1px solid rgba(255,255,255,0.03);border-radius:12px;padding:18px;box-shadow:0 6px 18px rgba(2,6,23,0.6)}
+    h1{margin:0 0 8px;font-size:20px}
+    p.muted{color:var(--muted);margin-top:0;font-size:13px}
+    .row{display:flex;gap:12px;flex-wrap:wrap}
+    label{font-size:13px;color:var(--muted)}
+    input,select,button{padding:10px;border-radius:8px;border:1px solid rgba(255,255,255,0.03);background:transparent;color:inherit}
+    .controls{display:grid;grid-template-columns:1fr 140px;gap:12px;margin-top:12px}
+    .amounts{display:flex;gap:8px;flex-wrap:wrap}
+    .amounts button{background:transparent;border:1px solid rgba(255,255,255,0.06);padding:8px 10px}
+    .summary{margin-top:12px;padding:12px;border-radius:8px;background:rgba(255,255,255,0.01)}
+    .log{font-family:monospace;font-size:13px;white-space:pre-wrap;margin-top:10px;color:#cbd5e1}
+    .grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+    @media(max-width:520px){.controls{grid-template-columns:1fr;} .grid{grid-template-columns:1fr}}
+    .badge{display:inline-block;padding:6px 8px;border-radius:999px;background:rgba(255,255,255,0.02);border:1px solid rgba(255,255,255,0.03);font-size:12px}
+    .note{font-size:12px;color:var(--muted);margin-top:8px}
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div class="card">
+      <h1>Recarga tu tarjeta del camión</h1>
+      <p class="muted">Paga con tu celular desde la cuenta que prefieras. *(Demo — simulación de pago)*</p>
+
+      <div class="grid">
+        <div>
+          <label for="cardId">Número de tarjeta</label>
+          <input id="cardId" type="text" placeholder="Ej: 1234 5678 9012" value="100200300" />
+
+          <div style="margin-top:12px">
+            <label>Monto a recargar</label>
+            <div class="amounts" id="quickAmounts">
+              <button data-amount="10">$10</button>
+              <button data-amount="20">$20</button>
+              <button data-amount="50">$50</button>
+              <button data-amount="100">$100</button>
+            </div>
+            <div style="margin-top:8px" class="controls">
+              <input id="amountInput" type="number" min="1" value="20" />
+              <select id="paymentMethod">
+                <option value="card">Tarjeta de crédito/débito</option>
+                <option value="paypal">PayPal</option>
+                <option value="bank">Transferencia bancaria</option>
+              </select>
+            </div>
+          </div>
+
+          <div style="margin-top:12px">
+            <button id="payBtn">Pagar ahora</button>
+            <div class="note">Logo de proveedores y confirmación en pantalla tras procesar.</div>
+          </div>
+        </div>
+
+        <div>
+          <div class="summary">
+            <div><span class="badge">Resumen</span></div>
+            <div style="margin-top:8px">Tarjeta: <strong id="summaryCard">100200300</strong></div>
+            <div>Monto: <strong id="summaryAmount">$20.00</strong></div>
+            <div>Método: <strong id="summaryMethod">Tarjeta de crédito/débito</strong></div>
+            <div id="summaryStatus" style="margin-top:8px;color:#93c5fd">Estado: <em>Listo</em></div>
+            <div class="log" id="log"></div>
+          </div>
+        </div>
+      </div>
+
+      <hr style="margin:18px 0;border:none;border-top:1px solid rgba(255,255,255,0.03)" />
+
+      <h3>Notas técnicas (ejecutar en el proyecto / repositorio)</h3>
+      <p class="muted">La implementación abajo muestra cómo aplicar patrones de diseño, SOLID y Dependency Injection en el frontend (clases JS). En tu repo, puedes extraer estas clases a módulos separados y escribir tests unitarios para cada provider.</p>
+
+      <div style="font-size:13px;color:var(--muted);margin-top:10px">*Lee los comentarios en el código (fuente) para ver exactamente qué patrón y principio se aplica en cada parte.*</div>
+    </div>
+  </div>
+
+  <script>
+  /* JS demo: patrones base + SOLID + DI aplicados de forma breve. */
+
+  // --------------------- Observer (EventEmitter) ---------------------
+  class EventEmitter {
+    constructor(){ this.listeners = {} }
+    on(event, fn){ (this.listeners[event] = this.listeners[event] || []).push(fn) }
+    off(event, fn){ if(!this.listeners[event]) return; this.listeners[event] = this.listeners[event].filter(f=>f!==fn) }
+    emit(event, payload){ (this.listeners[event]||[]).forEach(f=>f(payload)) }
+  }
+
+  // --------------------- Singleton (AppConfig) ---------------------
+  // Encapsula configuración compartida. Singleton asegura una sola instancia.
+  class AppConfig {
+    constructor(){ if(AppConfig._instance) return AppConfig._instance; this.apiBase = '/api'; AppConfig._instance = this }
+    static getInstance(){ return new AppConfig() }
+  }
+
+  // --------------------- PaymentProvider (Strategy interface) ---------------------
+  /**
+   * PaymentProvider interface (implicit in JS):
+   *  - async process(amount, metadata) -> { success: boolean, transactionId?, message? }
+   */
+  class PaymentProvider {
+    async process(amount, metadata){ throw new Error('Not implemented') }
+  }
+
+  // Concrete providers implement the strategy
+  class CardProvider extends PaymentProvider {
+    async process(amount, metadata){
+      // Simular validaciones y llamado a gateway
+      await new Promise(r=>setTimeout(r, 800));
+      return { success: true, transactionId: 'CARD-' + Date.now(), message: 'Pagado con tarjeta' }
+    }
+  }
+
+  class PayPalProvider extends PaymentProvider {
+    async process(amount, metadata){ await new Promise(r=>setTimeout(r, 1000));
+      return { success: true, transactionId: 'PP-' + Date.now(), message: 'Pagado vía PayPal' }
+    }
+  }
+
+  class BankProvider extends PaymentProvider {
+    async process(amount, metadata){ await new Promise(r=>setTimeout(r, 1200));
+      return { success: true, transactionId: 'BANK-' + Date.now(), message: 'Transferencia generada (simulada)' }
+    }
+  }
+
+  // --------------------- Factory Pattern ---------------------
+  class PaymentProviderFactory {
+    static create(type){
+      switch(type){
+        case 'card': return new CardProvider()
+        case 'paypal': return new PayPalProvider()
+        case 'bank': return new BankProvider()
+        default: throw new Error('Método de pago no soportado: ' + type)
+      }
+    }
+  }
+
+  // --------------------- PaymentProcessor (composition + DI) ---------------------
+  // Esta clase actúa como fachada para los providers. Está abierta a extensión
+  // (O de SOLID) porque añadimos providers sin modificar su lógica interna.
+  class PaymentProcessor {
+    constructor(eventBus){
+      // Dependency Injection: eventBus se inyecta desde afuera (no se crea dentro)
+      this.eventBus = eventBus
+    }
+
+    async pay({ amount, cardId, method }){
+      this.eventBus.emit('status', { state: 'starting', method, amount })
+
+      // Factory crea provider según method -> desacopla creación y uso
+      const provider = PaymentProviderFactory.create(method)
+
+      // Podríamos inyectar provider también (más DI) si quisiéramos testear
+      const result = await provider.process(amount, { cardId })
+
+      this.eventBus.emit('status', { state: result.success ? 'success' : 'failed', result })
+      return result
+    }
+  }
+
+  // --------------------- UI class (depends on abstractions) ---------------------
+  class RechargeUI {
+    constructor({ eventBus, processor }){
+      // Dependency Injection: recibimos eventBus y processor
+      this.eventBus = eventBus
+      this.processor = processor
+
+      // DOM
+      this.cardIdEl = document.getElementById('cardId')
+      this.amountEl = document.getElementById('amountInput')
+      this.methodEl = document.getElementById('paymentMethod')
+      this.payBtn = document.getElementById('payBtn')
+      this.logEl = document.getElementById('log')
+      this.summaryCard = document.getElementById('summaryCard')
+      this.summaryAmount = document.getElementById('summaryAmount')
+      this.summaryMethod = document.getElementById('summaryMethod')
+      this.summaryStatus = document.getElementById('summaryStatus')
+
+      // Listeners
+      this.payBtn.addEventListener('click', ()=>this.onPay())
+      document.getElementById('quickAmounts').addEventListener('click', (e)=>{ if(e.target.dataset.amount) this.amountEl.value = e.target.dataset.amount; this.updateSummary() })
+      [this.cardIdEl, this.amountEl, this.methodEl].forEach(el=>el.addEventListener('input', ()=>this.updateSummary()))
+
+      // subscribe to eventBus
+      this.eventBus.on('status', (s)=>this.onStatus(s))
+
+      this.updateSummary()
+    }
+
+    updateSummary(){
+      this.summaryCard.textContent = this.cardIdEl.value || '—'
+      const amt = Number(this.amountEl.value || 0)
+      this.summaryAmount.textContent = '$' + amt.toFixed(2)
+      const methodText = this.methodEl.options[this.methodEl.selectedIndex].text
+      this.summaryMethod.textContent = methodText
+    }
+
+    log(msg){ const ts = new Date().toLocaleTimeString(); this.logEl.textContent = ts + ' — ' + msg + '\n' + this.logEl.textContent }
+
+    async onPay(){
+      const amount = Number(this.amountEl.value)
+      if(!amount || amount <= 0){ alert('Ingresa un monto válido'); return }
+      const cardId = this.cardIdEl.value.trim()
+      const method = this.methodEl.value
+
+      this.summaryStatus.innerHTML = 'Estado: <em>Procesando...</em>'
+      this.log('Iniciando pago: ' + amount + ' con ' + method)
+
+      try{
+        // Use processor (injected) to pay
+        const res = await this.processor.pay({ amount, cardId, method })
+        if(res.success){
+          this.summaryStatus.innerHTML = 'Estado: <em style="color:#9ae6b4">Pagado — ' + res.transactionId + '</em>'
+          this.log('Pago exitoso: ' + res.message + ' (id: ' + res.transactionId + ')')
+        } else {
+          this.summaryStatus.innerHTML = 'Estado: <em style="color:#fda4af">Falló</em>'
+          this.log('Pago falló: ' + (res.message||'sin mensaje'))
+        }
+      } catch(err){
+        this.summaryStatus.innerHTML = 'Estado: <em style="color:#fda4af">Error</em>'
+        this.log('Error al procesar: ' + err.message)
+      }
+    }
+
+    onStatus(s){
+      // Observer pattern usage: recibe actualizaciones del procesador
+      if(s.state === 'starting') this.log('Procesando ' + s.method + ' por $' + s.amount)
+      if(s.state === 'success') this.log('Evento: pago OK -> ' + JSON.stringify(s.result))
+      if(s.state === 'failed') this.log('Evento: pago falló -> ' + JSON.stringify(s.result))
+    }
+  }
+
+  // --------------------- Boot / Dependency wiring ---------------------
+  // Inyectamos dependencias aquí: composition root
+  (function main(){
+    const eventBus = new EventEmitter()                       // shared event bus
+    const processor = new PaymentProcessor(eventBus)          // processor depends on eventBus (DI)
+
+    // AppConfig singleton usage: ejemplo de lectura de configuración
+    const cfg = AppConfig.getInstance()
+    console.log('Api base (config singleton):', cfg.apiBase)
+
+    // UI recibe el processor y el eventBus inyectados -> facilita testing y separation
+    const ui = new RechargeUI({ eventBus, processor })
+
+    // Expose to window for debugging in demo
+    window.__demo = { eventBus, processor, ui }
+  })()
+
+  </script>
+</body>
+</html>
